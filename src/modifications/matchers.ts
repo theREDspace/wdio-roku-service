@@ -401,6 +401,34 @@ function attributeExpectation(expectation:string, value?: MatcherTextValue) {
 }
 
 /**
+ * A node that has left the XML cannot hold any property, so report it as false without running the
+ * check. Negative assertions (`not.toHaveText`) then pass as soon as it disappears, while positive
+ * ones keep polling in case it comes back and fail with their normal message.
+ *
+ * `isExisting()` re-runs the selector rather than trusting a cached elementId, and is exempt from
+ * WebdriverIO's implicit wait, so for a top-level selector it answers this without the retry stall
+ * that handing a dead id to `check` would trigger. A chained element whose parent has also left the
+ * XML still falls back to WebdriverIO's own refetch, and so can still take the slow path. Note the
+ * check matches on selector alone, so it does not distinguish positions within a `$$` result.
+ */
+async function checkPresent(
+  check: (element: WebdriverIO.Element) => Promise<boolean>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  if (element.selector && !(await element.isExisting())) return false;
+  return check(element);
+}
+
+/** Reading the actual value for a failure message must not stall when the node is gone. */
+async function describeActual(
+  getActual: (element: WebdriverIO.Element) => Promise<string>,
+  element: WebdriverIO.Element,
+): Promise<string> {
+  if (element.selector && !(await element.isExisting())) return 'no longer present in the XML';
+  return getActual(element);
+}
+
+/**
  * Wraps up the matcher with wdio hooks and accounts for isNot
  *
  * @param context Should be 'this' within a matcher
@@ -431,7 +459,7 @@ async function genericMatcher(
 
   let passing:boolean;
   try {
-    passing = await element.waitUntil(async () => (await check(element)) === !context.isNot) === true;
+    passing = await element.waitUntil(async () => (await checkPresent(check, element)) === !context.isNot) === true;
   } catch {
     passing = false;
   };
@@ -442,7 +470,7 @@ async function genericMatcher(
 
   let actualValue = "";
   if (!valid && getActual !== undefined) {
-    actualValue = await getActual(element);
+    actualValue = await describeActual(getActual, element);
   }
 
   const result = {

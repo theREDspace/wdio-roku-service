@@ -2,6 +2,43 @@ import { getBrowserObject } from '@wdio/utils';
 import type { WaitForOptions, WaitUntilOptions } from 'webdriverio';
 import { getDeviceInfo } from '../info.js';
 
+/** The W3C element identifier. WebdriverIO keeps this in step with `elementId`, so we do too. */
+const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
+
+/**
+ * Element ids are only valid for the XML fetch they were resolved against, and `openRokuXML()`
+ * replaces that document on every wait/matcher poll. Re-resolve the selector so the caller sees the
+ * node as it is now, and report whether it is still there.
+ *
+ * Handing a dead id to a command instead makes WebdriverIO retry for the whole `waitforTimeout`
+ * before throwing. On a miss the existing id is deliberately left alone, so that WebdriverIO's own
+ * refetch can still recover the element: clearing it routes the next command through `implicitWait`
+ * instead, which re-resolves with `$` and drops an `$$` element's index outright.
+ */
+async function resolveInCurrentXML(element: WebdriverIO.Element): Promise<boolean> {
+  // React and shadow elements are located with react$$/shadow$$ rather than $/$$, so re-running
+  // their selector here would query the wrong tree. Leave them to WebdriverIO, which branches on
+  // these flags itself.
+  if (element.isReactElement || element.isShadowElement) return Boolean(element.elementId);
+
+  const parent = element.parent;
+  const index = (element as WebdriverIO.Element & { index?: number }).index;
+  // Elements taken from $$ keep their position, so re-resolve through the array to stay on the
+  // same node rather than snapping back to the first match.
+  let refetchedId: string | undefined;
+  if (typeof index === 'number') {
+    const matches = await parent.$$(element.selector);
+    refetchedId = await matches[index]?.elementId;
+  } else {
+    refetchedId = (await parent.$(element.selector).getElement()).elementId;
+  }
+
+  if (!refetchedId) return false;
+  element.elementId = refetchedId;
+  (element as unknown as Record<string, string>)[ELEMENT_KEY] = refetchedId;
+  return true;
+}
+
 export function applyElementModifications(browser: WebdriverIO.Browser) {
   browser.overwriteCommand(
     'click',
@@ -87,12 +124,7 @@ export function applyElementModifications(browser: WebdriverIO.Browser) {
       original: Function,
       commandParams: { withinViewport: boolean } = { withinViewport: false },
     ) {
-      if (!this.elementId) {
-        const command = this.parent.$.bind(this.parent);
-        this.elementId = (await command(this.selector as string).getElement()).elementId;
-      }
-
-      if (!this.elementId) {
+      if (!(await resolveInCurrentXML(this))) {
         return false;
       }
 

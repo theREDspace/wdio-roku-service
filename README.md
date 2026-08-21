@@ -127,6 +127,7 @@ See the `.env.example` file. Copy it and rename it to `.env` within your Webdriv
 * `click`, `doubleClick`, and `moveTo` aren't supported. You have to manually navigate the app.
 * `isFocused` will check for an attribute `focused` on the element being true.
 * `isDisplayed` will check for an attribute `bounds` on the element, and that `visible` is not set to false. If `withinViewport` is set, the bounds will be compared against the Roku's screen size.
+* Element references are tied to the XML fetch they were resolved against, and every wait or matcher poll fetches a fresh one. `isDisplayed` therefore re-resolves its element against the current XML (react and shadow elements excepted, which WebdriverIO locates with its own strategies), keeping the position of elements taken from `$$`, so a node that has since disappeared reports false right away instead of retrying for `waitforTimeout`. Matchers treat a node that is no longer in the XML as not holding the asserted property, so `not.toHaveText` and friends pass as soon as it disappears; that presence check matches on selector alone and so does not distinguish positions within a `$$` result.
 * `getSize` and `getLocation` take the values from the `bounds` attribute, returning 0 for size and -Infinity for position if it isn't present.
 * `waitForFocused` is a new command that waits for the `focused` attribute (as used by `isFocused`) to become true (or false, if `reverse` is set).
 
