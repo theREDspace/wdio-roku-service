@@ -10,6 +10,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "rm -rf dist/ && tsc --removeComments && tsc --declaration --emitDeclarationOnly",
+    "remote": "node scripts/roku-cli.mjs",
     "release": "release-it"
   },
   "keywords": [

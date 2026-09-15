@@ -589,6 +589,49 @@ With this approach:
 * Built-in structured parsing for Roku signal beacons.
 * Custom parser hooks for team-specific logs.
 
+## Interactive Remote (CLI)
+`scripts/roku-cli.mjs` is an interactive command line remote built on the same bindings the service uses. It's handy for driving a Roku by hand while you write selectors, for sideloading a build, or for grabbing a screenshot without leaving the terminal. It's a script in this repo rather than part of the published package, and it needs Node 20 or newer.
+
+```sh
+npm run remote -- 192.168.1.50
+# or
+node scripts/roku-cli.mjs --ip 192.168.1.50
+```
+
+The IP comes from the argument, then `ROKU_IP` in the environment, then a `.env` file in the working directory or this package's root, and you'll be prompted if none of those have it. Unlike the service, the script reads `.env` itself, so you don't need WebdriverIO to be involved. The first run compiles `dist/` (and installs dependencies if they're missing) before the remote appears.
+
+### Remote mode
+The script starts in remote mode, where a handful of keys are sent straight to the Roku. Each press echoes a symbol so you can see it land.
+
+| Key | Roku button |
+| --- | --- |
+| Arrow keys | Up, Down, Left, Right |
+| Enter | Select |
+| Esc | Back |
+| `h` | Home |
+| `o` | Options (the `*` button) |
+| Space | Screenshot |
+| `:` | Switch to command mode |
+| Ctrl+C | Quit |
+
+### Command mode
+Press `:` for a prompt with tab completion where the rest of the ECP surface lives. An empty line takes you back to the remote, and `help` lists everything.
+
+* Inspecting the device: `apps`, `info [all]`, `active`, `player`, `ui [file]`, `nodes [orphans] [file]`, `perf`, `icon <channelId> [file]`, `state <channelId>`.
+* Driving the channel: `launch <channelId>`, `deeplink <channelId> <contentId> <mediaType>`, `input <key=value> ...`, `close`, `press <key> [times]`, `hold <key> <milliseconds>`, `type <text>`, `keys`.
+* Managing the sideload: `dev` shows what's installed, `sideload [path-to-zip]` installs or replaces it (defaulting to `ROKU_APP_PATH`), `remove` deletes it, and `install <channelId>` installs a published channel by ID. `sideload` and `remove` confirm the result by re-reading `query/apps`, because the Roku answers with HTTP 200 even when it refuses.
+* Everything else: `screenshot [file]`, `show <file>`, `renderer`, `raw <METHOD> <endpoint>`, `ip [address]`, `creds <user> <password>`, `quit`.
+
+`press` takes any ECP key name, not just the ones in the `Buttons` enum, so `press Info`, `press VolumeUp` and `press Lit_a` all work.
+
+### Screenshots
+Space in remote mode, or `screenshot` in command mode, captures the screen and draws it in the terminal. Two things to know, both coming from the Roku rather than the script:
+
+* Screenshots need the developer credentials, so set `ROKU_USER` and `ROKU_PW` or use `creds <user> <password>` for the session.
+* The developer screenshot utility only captures the **sideloaded** channel. If anything else is in the foreground the Roku answers "Screenshot not ok" and writes no image, so run `launch dev` first. The script checks the active app and tells you when this is what happened.
+
+Drawing is chosen from your terminal. iTerm2, WezTerm, Konsole, Hyper and VS Code style terminals get the iTerm2 inline image protocol; kitty and Ghostty get the kitty graphics protocol; otherwise the script falls back to `chafa`, `viu`, `imgcat` or `catimg` if one is installed, and failing that it just prints the path to the saved file. Set `ROKU_IMAGE_RENDERER` or use the `renderer` command to override the choice, and `show <file>` to redraw a saved image.
+
 ## Common Gotchas
 * Roku elements have their text in a 'text' attribute, not between their tags. When doing selectors, doing `$('element=Text')` won't work for almost every element. Instead, you'll have to do `$('element[text=Text]')`.
 
